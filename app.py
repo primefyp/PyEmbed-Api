@@ -1,0 +1,39 @@
+import os
+import json
+import subprocess
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+@app.route("/ping")
+def ping():
+    return jsonify({"status": "awake"})
+
+@app.route("/resolve")
+def resolve():
+    tmdb_id = request.args.get("id")
+    media_type = request.args.get("type", "movie")
+    season = request.args.get("s", "1")
+    episode = request.args.get("e", "1")
+
+    if not tmdb_id:
+        return jsonify({"error": "Missing id"}), 400
+
+    cmd = ["python", "get_all_tmdb.py", tmdb_id, media_type]
+    if media_type == "tv":
+        cmd.extend([season, episode])
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        output = result.stdout.strip()
+        try:
+            data = json.loads(output)
+            return jsonify(data)
+        except Exception:
+            return jsonify({"raw": output, "stderr": result.stderr.strip()})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
