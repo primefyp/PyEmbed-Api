@@ -17,9 +17,6 @@ sys.path.insert(0, RESOLVER_DIR)
 
 RESOLVERS = [
     ('tmdb.vidlink', 'VidlinkResolver', 'vidlink'),
-    ('tmdb.vidrock', 'VidrockResolver', 'vidrock'),
-    ('tmdb.vidzee', 'VidzeeResolver', 'vidzee'),
-    ('tmdb.vixsrc', 'VixSrcResolver', 'vixsrc'),
 ]
 
 def main():
