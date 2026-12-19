@@ -19,9 +19,9 @@ def resolve():
     if not tmdb_id:
         return jsonify({"error": "Missing id"}), 400
 
-    cmd = ["python", "get_all_tmdb.py", tmdb_id, media_type]
+    cmd = ["python", "get_all_tmdb.py", tmdb_id, "--type", media_type]
     if media_type == "tv":
-        cmd.extend([season, episode])
+        cmd.extend(["--season", season, "--episode", episode])
 
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
