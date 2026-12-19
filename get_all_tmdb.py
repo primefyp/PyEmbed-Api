@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Aggregate resolver - runs all resolvers and combines valid results into a single JSON output.
+Aggregate resolver - runs selected resolvers and combines valid results into a single JSON output.
 """
 
 import json
@@ -16,53 +16,15 @@ sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, RESOLVER_DIR)
 
 RESOLVERS = [
-    ('anime.anizone', 'AniZoneResolver', 'anizone'),
-    ('anime.hianime', 'HiAnimeResolver', 'hianime'),
-    ('tmdb.castle', 'CastleResolver', 'castle'),
-    ('tmdb.fsharetv', 'FshareTvResolver', 'fsharetv'),
-    ('tmdb.hdhub', 'HdHubResolver', 'hdhub'),
-    ('tmdb.movieblast', 'MovieBlastResolver', 'movieblast'),
-    ('tmdb.moviesdrive', 'MoviesDriveResolver', 'moviesdrive'),
-    ('tmdb.netmirror', 'NetMirrorResolver', 'netmirror'),
-    ('tmdb.showbox', 'ShowBoxResolver', 'showbox'),
-    ('tmdb.streamflix', 'StreamFlixResolver', 'streamflix'),
-    ('tmdb.vidapi', 'VidApiResolver', 'vidapi'),
     ('tmdb.vidlink', 'VidlinkResolver', 'vidlink'),
-    ('tmdb.vidnest', 'VidNestResolver', 'vidnest'),
     ('tmdb.vidrock', 'VidrockResolver', 'vidrock'),
     ('tmdb.vidzee', 'VidzeeResolver', 'vidzee'),
     ('tmdb.vixsrc', 'VixSrcResolver', 'vixsrc'),
-    ('tmdb.s111477', 'S111477Resolver', '111477'),
-    ('tmdb.vidbolt', 'VidboltResolver', 'vidbolt'),
-    ('tmdb.yastream', 'YastreamResolver', 'yastream'),
-    ('tmdb.watchout', 'WatchoutResolver', 'watchout'),
-    ('tmdb.vidspark', 'VidsparkResolver', 'vidspark'),
-    ('tmdb.braflix', 'BraflixResolver', 'braflix'),
-    ('tmdb.moviebox', 'MovieboxResolver', 'moviebox'),
-    ('tmdb.vidlux', 'VidluxResolver', 'vidlux'),
-    ('tmdb.threeeyedraven', 'ThreeEyedRavenResolver', '3eyedraven'),
-    ('tmdb.purstream', 'PurstreamResolver', 'purstream'),
-    ('tmdb.fsonline', 'FsonlineResolver', 'fsonline'),
-    ('tmdb.thugtv', 'ThugtvResolver', 'thugtv'),
-    ('tmdb.framextv', 'FramextvResolver', 'framextv'),
-    ('tmdb.lmscript', 'LmscriptResolver', 'lmscript'),
-    ('tmdb.vidqueen', 'VidqueenResolver', 'vidqueen'),
-    ('tmdb.willow', 'WillowResolver', 'willow'),
-    ('tmdb.trendimovies', 'TrendimoviesResolver', 'trendimovies'),
-    ('tmdb.cinebros', 'CinebrosResolver', 'cinebros'),
-    ('tmdb.lookmovie', 'LookmovieResolver', 'lookmovie'),
-    ('tmdb.netplayz', 'NetplayzResolver', 'netplayz'),
-    ('tmdb.meowtv', 'MeowtvResolver', 'meowtv'),
-    ('tmdb.hexa', 'HexaResolver', 'hexa'),
-    ('tmdb.cno', 'CnoResolver', 'cno'),
-    ('tmdb.vidvault', 'VidvaultResolver', 'vidvault'),
-    ('tmdb.rivestream', 'RivestreamResolver', 'rivestream'),
-    ('tmdb.vidly', 'VidlyResolver', 'vidly'),
 ]
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Aggregate TMDB resolver - runs all TMDB/anime resolvers'
+        description='Aggregate TMDB resolver - runs selected TMDB resolvers'
     )
     parser.add_argument('url_or_id', help='TMDB ID or URL')
     parser.add_argument('--type', choices=['movie', 'tv'], default='movie',
@@ -96,7 +58,6 @@ def main():
 
             resolver_args = {'debug': args.debug}
 
-            # Special handling: showbox needs ui-cookie in constructor
             if resolver_key == 'showbox':
                 if not args.ui_cookie:
                     aggregated['resolvers'][resolver_key] = {
@@ -109,7 +70,6 @@ def main():
 
             resolver = ResolverClass(**resolver_args)
 
-            # moviesdrive uses tmdb_id instead of url_or_id
             if resolver_key == 'moviesdrive':
                 resolve_kwargs = {
                     'tmdb_id': args.url_or_id,
