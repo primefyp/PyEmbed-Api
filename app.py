@@ -24,7 +24,7 @@ def resolve():
         cmd.extend(["--season", season, "--episode", episode])
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         output = result.stdout.strip()
         try:
             data = json.loads(output)
