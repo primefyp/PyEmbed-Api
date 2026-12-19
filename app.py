@@ -19,20 +19,21 @@ def resolve():
     if not tmdb_id:
         return jsonify({"error": "Missing id"}), 400
 
-    cmd = ["python", "get_all_tmdb.py", tmdb_id, "--type", media_type, "--debug"]
+    cmd = ["python", "get_all_tmdb.py", tmdb_id, "--type", media_type]
     if media_type == "tv":
         cmd.extend(["--season", season, "--episode", episode])
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         output = result.stdout.strip()
         try:
-            return jsonify(json.loads(output))
+            data = json.loads(output)
+            return jsonify(data)
         except Exception:
             return jsonify({"raw": output, "stderr": result.stderr.strip()})
     except subprocess.TimeoutExpired as e:
         return jsonify({
-            "error": "Timed out after 20s",
+            "error": "Timed out after 60s",
             "stdout_so_far": (e.stdout or "").strip() if isinstance(e.stdout, str) else (e.stdout.decode(errors="ignore").strip() if e.stdout else ""),
             "stderr_so_far": (e.stderr or "").strip() if isinstance(e.stderr, str) else (e.stderr.decode(errors="ignore").strip() if e.stderr else "")
         }), 504
