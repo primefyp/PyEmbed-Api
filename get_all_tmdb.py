@@ -17,10 +17,9 @@ sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, RESOLVER_DIR)
 
 RESOLVERS = [
-    ('tmdb.vixsrc', 'VixSrcResolver', 'vixsrc'),
-    ('tmdb.rivestream', 'RivestreamResolver', 'rivestream'),
-    ('tmdb.vidrock', 'VidrockResolver', 'vidrock'),
     ('tmdb.hexa', 'HexaResolver', 'hexa'),
+    ('tmdb.moviebox', 'MovieboxResolver', 'moviebox'),
+    ('tmdb.rivestream', 'RivestreamResolver', 'rivestream'),
     ('tmdb.lookmovie', 'LookmovieResolver', 'lookmovie'),
 ]
 
@@ -142,20 +141,12 @@ def main():
 
             resolver = ResolverClass(**resolver_args)
 
-            if resolver_key == 'moviesdrive':
-                resolve_kwargs = {
-                    'tmdb_id': args.url_or_id,
-                    'media_type': args.type,
-                    'season': args.season,
-                    'episode': args.episode,
-                }
-            else:
-                resolve_kwargs = {
-                    'url_or_id': args.url_or_id,
-                    'media_type': args.type,
-                    'season': args.season,
-                    'episode': args.episode,
-                }
+            resolve_kwargs = {
+                'url_or_id': args.url_or_id,
+                'media_type': args.type,
+                'season': args.season,
+                'episode': args.episode,
+            }
 
             result_json = resolver.resolve(**resolve_kwargs)
             result = json.loads(result_json)
