@@ -11,17 +11,16 @@ def ping():
     return jsonify({"status": "awake"})
 
 
-@app.route("/resolve")
-def resolve():
+def _run_resolver(script_name, default_type="movie"):
     tmdb_id = request.args.get("id")
-    media_type = request.args.get("type", "movie")
+    media_type = request.args.get("type", default_type)
     season = request.args.get("s", "1")
     episode = request.args.get("e", "1")
 
     if not tmdb_id:
         return jsonify({"error": "Missing id"}), 400
 
-    cmd = ["python", "get_all_tmdb.py", tmdb_id, "--type", media_type]
+    cmd = ["python", script_name, tmdb_id, "--type", media_type]
     if media_type == "tv":
         cmd.extend(["--season", season, "--episode", episode])
 
@@ -50,6 +49,16 @@ def resolve():
         }), 504
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route("/resolve")
+def resolve():
+    return _run_resolver("get_all_tmdb.py", default_type="movie")
+
+
+@app.route("/resolve/anime")
+def resolve_anime():
+    return _run_resolver("get_all_anime.py", default_type="tv")
 
 
 if __name__ == "__main__":
