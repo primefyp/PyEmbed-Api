@@ -4,13 +4,14 @@ HiAnime Resolver - Standalone Version
 Returns JSON with stream URL and headers
 """
 
-import re
+import argparse
 import json
+import re
+import ssl
 import time
 import traceback
-import urllib.request
 import urllib.error
-import ssl
+import urllib.request
 from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 
@@ -42,11 +43,10 @@ class HiAnimeResolver:
         merged = HEADERS.copy()
         if headers:
             merged.update(headers)
-        headers = merged
         if data:
             data = urlencode(data).encode('utf-8')
         try:
-            req = urllib.request.Request(url, data=data, headers=headers, method=method)
+            req = urllib.request.Request(url, data=data, headers=merged, method=method)
             with urllib.request.urlopen(req, context=self.ssl_context, timeout=timeout) as resp:
                 content = resp.read().decode('utf-8', errors='replace')
             return True, content, None
@@ -185,4 +185,118 @@ class HiAnimeResolver:
                     if not page_html:
                         continue
                     p_soup = BeautifulSoup(page_html, 'html.parser')
-                    p_player = p
+                    p_player = p_soup.select_one('div.fix-area#megaplay-player')
+                    p_data_id = p_player.get('data-id') if p_player else None
+                    if p_data_id:
+                        api_url = f"{base}/stream/getSources?id={p_data_id}&id={p_data_id}"
+                        streams.extend(
+                            self._extract_sources(api_url, page_url, base, tag, stream_type)
+                        )
+                except Exception:
+                    continue
+
+        return streams
+
+    def resolve(self, url_or_id, media_type='movie', season=None, episode=None):
+        self.log("=" * 80)
+        self.log(f"HiAnime Resolver Started - {media_type} ID: {url_or_id}")
+
+        raw_id = str(url_or_id).strip()
+        if raw_id.startswith('http'):
+            match = re.search(r'/(?:movie|tv)/(\d+)', raw_id)
+            if not match:
+                return json.dumps({'status': 'error', 'message': 'Could not extract TMDB ID from URL'})
+            tmdb_id = match.group(1)
+            if '/tv/' in raw_id:
+                media_type = 'tv'
+                se_match = re.search(r'/tv/\d+/(\d+)/(\d+)', raw_id)
+                if se_match:
+                    season = int(se_match.group(1))
+                    episode = int(se_match.group(2))
+        else:
+            tmdb_id = raw_id
+
+        try:
+            show_title = self._get_tmdb_show_title(tmdb_id, media_type)
+            imdb_id = self._get_imdb_id(tmdb_id, media_type)
+
+            s = 1 if media_type == 'movie' else (season if season is not None else 1)
+            e = 1 if media_type == 'movie' else (episode if episode is not None else 1)
+
+            mal_id = None
+            mapped_ep = e
+
+            if media_type == 'movie':
+                mal_id = self._search_mal_id(show_title, 'movie')
+                mapped_ep = 1
+            else:
+                mapping = self._resolve_mapping(imdb_id, s, e)
+                if mapping:
+                    mal_id = mapping.get('mal_id')
+                    mapped_ep = mapping.get('mal_episode', e)
+                if not mal_id:
+                    mal_id = self._search_mal_id(show_title, 'tv')
+                    mapped_ep = e
+
+            if not mal_id:
+                return json.dumps({'status': 'error', 'message': 'Could not resolve MAL ID'})
+
+            all_streams = []
+            for stype in ('sub', 'dub'):
+                try:
+                    all_streams.extend(self._scrape_type(mal_id, mapped_ep, stype))
+                except Exception as exc:
+                    self.log(f"{stype} failed: {exc}", "WARNING")
+
+            seen = set()
+            unique_streams = []
+            for item in all_streams:
+                url = item.get('url')
+                if url and url not in seen:
+                    seen.add(url)
+                    unique_streams.append(item)
+
+            if not unique_streams:
+                return json.dumps({'status': 'error', 'message': 'No playable streams found'})
+
+            return json.dumps({
+                'status': 'success',
+                'tmdb_id': tmdb_id,
+                'playable_urls': unique_streams,
+            }, indent=2)
+
+        except Exception as exc:
+            self.log(f"Error: {exc}", "ERROR")
+            self.log(traceback.format_exc(), "ERROR")
+            return json.dumps({'status': 'error', 'message': str(exc)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description='HiAnime Resolver')
+    parser.add_argument('url_or_id', help='TMDB ID or URL')
+    parser.add_argument('--type', choices=['movie', 'tv'], default='movie')
+    parser.add_argument('--season', type=int)
+    parser.add_argument('--episode', type=int)
+    parser.add_argument('--debug', action='store_true')
+    parser.add_argument('--pretty', action='store_true')
+
+    args = parser.parse_args()
+    resolver = HiAnimeResolver(debug=args.debug)
+    result_json = resolver.resolve(
+        args.url_or_id,
+        media_type=args.type,
+        season=args.season,
+        episode=args.episode,
+    )
+
+    if args.pretty:
+        try:
+            print(json.dumps(json.loads(result_json), indent=2))
+            return
+        except Exception:
+            pass
+    print(result_json)
+
+
+if __name__ == "__main__":
+    main()
