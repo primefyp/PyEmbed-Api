@@ -7,6 +7,7 @@ Returns JSON with stream URL and headers
 import re
 import json
 import time
+import traceback
 import urllib.request
 import urllib.error
 import ssl
@@ -58,13 +59,11 @@ class HiAnimeResolver:
             return False, None, str(e)
 
     def _fetch_text(self, url, headers=None):
-        success, content, error = self._fetch_url(url, headers=headers)
-        if not success:
-            return None
-        return content
+        success, content, _ = self._fetch_url(url, headers=headers)
+        return content if success else None
 
     def _fetch_json(self, url, headers=None):
-        success, content, error = self._fetch_url(url, headers=headers)
+        success, content, _ = self._fetch_url(url, headers=headers)
         if not success:
             return None
         try:
@@ -75,9 +74,7 @@ class HiAnimeResolver:
     def _get_imdb_id(self, tmdb_id, media_type):
         url = f"https://api.themoviedb.org/3/{'tv' if media_type == 'tv' else 'movie'}/{tmdb_id}/external_ids?api_key={TMDB_API_KEY}"
         data = self._fetch_json(url)
-        if data:
-            return data.get('imdb_id')
-        return None
+        return data.get('imdb_id') if data else None
 
     def _get_tmdb_show_title(self, tmdb_id, media_type):
         url = f"https://api.themoviedb.org/3/{'tv' if media_type == 'tv' else 'movie'}/{tmdb_id}?api_key={TMDB_API_KEY}"
@@ -87,22 +84,27 @@ class HiAnimeResolver:
         return None
 
     def _resolve_mapping(self, imdb_id, season, episode):
+        if not imdb_id:
+            return None
         url = f"https://id-mapping-api-malid.hf.space/api/resolve?id={imdb_id}&s={season}&e={episode}"
-        data = self._fetch_json(url)
-        if data and not data.get('error'):
+        data = self._fetch_json(url, headers={'User-Agent': HEADERS['User-Agent']})
+        if data and not data.get('error') and data.get('mal_id'):
             return data
         return None
 
     def _search_mal_id(self, title, media_type):
+        if not title:
+            return None
         search_type = 'movie' if media_type == 'movie' else 'tv'
-        url = f"https://api.jikan.moe/v4/anime?q={urlencode({'': title})[1:]}&type={search_type}&limit=1"
+        query = urlencode({'q': title, 'type': search_type, 'limit': 1})
+        url = f"https://api.jikan.moe/v4/anime?{query}"
         time.sleep(0.5)
         data = self._fetch_json(url)
-        if data and data.get('data') and len(data['data']) > 0:
+        if data and data.get('data'):
             return data['data'][0].get('mal_id')
         return None
 
-    def _extract_sources(self, api_url, referer, origin, server_name, anime_title, episode_num, stream_type):
+    def _extract_sources(self, api_url, referer, origin, server_name, stream_type):
         headers = {
             'X-Requested-With': 'XMLHttpRequest',
             'Referer': referer,
@@ -113,17 +115,17 @@ class HiAnimeResolver:
         if not data:
             return []
 
-        file = None
+        file_url = None
         if isinstance(data.get('sources'), dict):
-            file = data['sources'].get('file')
-        elif isinstance(data.get('sources'), list):
-            file = data['sources'][0].get('file') if data['sources'] else None
+            file_url = data['sources'].get('file')
+        elif isinstance(data.get('sources'), list) and data['sources']:
+            file_url = data['sources'][0].get('file')
 
-        if not file:
+        if not file_url:
             return []
 
         stream = {
-            'url': file,
+            'url': file_url,
             'quality': 'Auto',
             'type': 'hls',
             'headers': {
@@ -135,21 +137,22 @@ class HiAnimeResolver:
         }
 
         tracks = data.get('tracks', [])
-        if tracks:
-            subtitles = []
-            for t in tracks:
-                if t.get('file') and t.get('kind') == 'captions':
-                    subtitles.append({
-                        'url': t['file'],
-                        'name': t.get('label', 'English'),
-                        'language': t.get('label', 'en')[:3].lower() if t.get('label') else 'en',
-                    })
+        if isinstance(tracks, list):
+            subtitles = [
+                {
+                    'url': t['file'],
+                    'name': t.get('label', 'English'),
+                    'language': (t.get('label') or 'en')[:3].lower(),
+                }
+                for t in tracks
+                if isinstance(t, dict) and t.get('file') and t.get('kind') == 'captions'
+            ]
             if subtitles:
                 stream['subtitles'] = subtitles
 
         return [stream]
 
-    def _scrape_type(self, mal_id, episode, stream_type, anime_title):
+    def _scrape_type(self, mal_id, episode, stream_type):
         streams = []
         mega_url = f"{MEGAPLAY_BASE}/stream/mal/{mal_id}/{episode}/{stream_type}"
 
@@ -165,94 +168,21 @@ class HiAnimeResolver:
         data_id = player.get('data-id')
         real_id = player.get('data-realid')
 
-        extractions = []
-
         if data_id:
             api_url = f"{MEGAPLAY_BASE}/stream/getSources?id={data_id}&id={data_id}"
-            extractions.append(
-                self._extract_sources(api_url, mega_url, MEGAPLAY_BASE, 'MegaPlay', anime_title, episode, stream_type)
+            streams.extend(
+                self._extract_sources(api_url, mega_url, MEGAPLAY_BASE, 'MegaPlay', stream_type)
             )
 
         if real_id:
-            vid_page = f"{VIDWISH_BASE}/stream/s-2/{real_id}/{stream_type}"
-            try:
-                vid_html = self._fetch_text(vid_page, headers={'Referer': mega_url})
-                if vid_html:
-                    v_soup = BeautifulSoup(vid_html, 'html.parser')
-                    v_player = v_soup.select_one('div.fix-area#megaplay-player')
-                    if v_player:
-                        v_data_id = v_player.get('data-id')
-                        if v_data_id:
-                            api_url = f"{VIDWISH_BASE}/stream/getSources?id={v_data_id}&id={v_data_id}"
-                            extractions.append(
-                                self._extract_sources(api_url, vid_page, VIDWISH_BASE, 'Vidwish', anime_title, episode, stream_type)
-                            )
-            except Exception:
-                pass
-
-        if real_id:
-            mc_page = f"{MEGACLOUD_BASE}/stream/s-3/{real_id}/{stream_type}"
-            try:
-                mc_html = self._fetch_text(mc_page, headers={'Referer': mega_url})
-                if mc_html:
-                    m_soup = BeautifulSoup(mc_html, 'html.parser')
-                    m_player = m_soup.select_one('div.fix-area#megaplay-player')
-                    if m_player:
-                        m_data_id = m_player.get('data-id')
-                        if m_data_id:
-                            api_url = f"{MEGACLOUD_BASE}/stream/getSources?id={m_data_id}&id={m_data_id}"
-                            extractions.append(
-                                self._extract_sources(api_url, mc_page, MEGACLOUD_BASE, 'MegaCloud', anime_title, episode, stream_type)
-                            )
-            except Exception:
-                pass
-
-        for result in extractions:
-            streams.extend(result)
-
-        return streams
-
-    def resolve(self, url_or_id, media_type='movie', season=None, episode=None):
-        self.log("=" * 80)
-        self.log(f"HiAnime Resolver Started - {media_type} ID: {url_or_id}")
-
-        if url_or_id.startswith('http'):
-            match = re.search(r'/(?:movie|tv)/(\d+)', url_or_id)
-            if match:
-                tmdb_id = match.group(1)
-                if '/tv/' in url_or_id:
-                    media_type = 'tv'
-                    se_match = re.search(r'/tv/\d+/(\d+)/(\d+)', url_or_id)
-                    if se_match:
-                        season = int(se_match.group(1))
-                        episode = int(se_match.group(2))
-            else:
-                return json.dumps({'status': 'error', 'message': 'Could not extract TMDB ID from URL'})
-        else:
-            tmdb_id = url_or_id
-
-        self.log(f"TMDB ID: {tmdb_id}")
-        self.log(f"Content Type: {'TV Show' if media_type == 'tv' else 'Movie'}")
-        if media_type == 'tv':
-            self.log(f"Season: {season}, Episode: {episode}")
-
-        try:
-            show_title = self._get_tmdb_show_title(tmdb_id, media_type) or ('' if media_type == 'movie' else 'Anime')
-            if not show_title:
-                return json.dumps({'status': 'error', 'message': 'Could not get show title from TMDB'})
-
-            self.log(f"Show Title: {show_title}")
-
-            imdb_id = self._get_imdb_id(tmdb_id, media_type)
-            if not imdb_id:
-                return json.dumps({'status': 'error', 'message': 'Could not get IMDb ID from TMDB'})
-
-            self.log(f"IMDb ID: {imdb_id}")
-
-            s = 1 if media_type == 'movie' else season
-            e = 1 if media_type == 'movie' else episode
-
-            mal_id = None
-            mapped_ep = e
-
-            if media_type ==
+            for base, tag, slot in (
+                (VIDWISH_BASE, 'Vidwish', 's-2'),
+                (MEGACLOUD_BASE, 'MegaCloud', 's-3'),
+            ):
+                page_url = f"{base}/stream/{slot}/{real_id}/{stream_type}"
+                try:
+                    page_html = self._fetch_text(page_url, headers={'Referer': mega_url})
+                    if not page_html:
+                        continue
+                    p_soup = BeautifulSoup(page_html, 'html.parser')
+                    p_player = p
