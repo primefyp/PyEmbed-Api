@@ -17,7 +17,11 @@ sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, RESOLVER_DIR)
 
 RESOLVERS = [
-    ('tmdb.vidlink', 'VidlinkResolver', 'vidlink'),
+    ('tmdb.vixsrc', 'VixSrcResolver', 'vixsrc'),
+    ('tmdb.rivestream', 'RivestreamResolver', 'rivestream'),
+    ('tmdb.vidrock', 'VidrockResolver', 'vidrock'),
+    ('tmdb.hexa', 'HexaResolver', 'hexa'),
+    ('tmdb.lookmovie', 'LookmovieResolver', 'lookmovie'),
 ]
 
 MEDIA_EXTS = ('.m3u8', '.mp4', '.m4s', '.webm')
@@ -55,7 +59,7 @@ def is_direct_media_url(url: str) -> bool:
     return False
 
 
-def filter_playable_urls(playable, resolver_key='vidlink'):
+def filter_playable_urls(playable, resolver_key='resolver'):
     if not isinstance(playable, list):
         return []
 
