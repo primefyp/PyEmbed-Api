@@ -55,7 +55,7 @@ def is_direct_media_url(url: str) -> bool:
     return False
 
 
-def filter_playable_urls(playable):
+def filter_playable_urls(playable, resolver_key='vidlink'):
     if not isinstance(playable, list):
         return []
 
@@ -73,7 +73,15 @@ def filter_playable_urls(playable):
 
         if not url or url in seen:
             continue
+
         if not is_direct_media_url(url):
+            try:
+                parsed = urlparse(url)
+                host = (parsed.hostname or '').lower()
+                path = parsed.path or ''
+                sys.stderr.write(f"[{resolver_key}-drop] {host}{path}\n")
+            except Exception:
+                sys.stderr.write(f"[{resolver_key}-drop] <unparseable>\n")
             continue
 
         seen.add(url)
@@ -149,7 +157,7 @@ def main():
             result = json.loads(result_json)
 
             raw_playable = result.get('playable_urls', [])
-            playable = filter_playable_urls(raw_playable)
+            playable = filter_playable_urls(raw_playable, resolver_key=resolver_key)
             result['playable_urls'] = playable
             if raw_playable and not playable:
                 result['status'] = 'empty'
