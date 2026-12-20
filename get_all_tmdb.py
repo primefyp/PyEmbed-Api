@@ -9,6 +9,7 @@ import importlib
 import os
 import sys
 import traceback
+from urllib.parse import urlparse
 
 RESOLVER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             'providers')
@@ -18,6 +19,68 @@ sys.path.insert(0, RESOLVER_DIR)
 RESOLVERS = [
     ('tmdb.vidlink', 'VidlinkResolver', 'vidlink'),
 ]
+
+MEDIA_EXTS = ('.m3u8', '.mp4', '.m4s', '.webm')
+BLOCKED_EXTS = ('.htm', '.html', '.php', '.asp', '.aspx')
+BLOCKED_HOSTS = ('fzmovies.net', 'www.fzmovies.net')
+
+
+def is_direct_media_url(url: str) -> bool:
+    if not isinstance(url, str):
+        return False
+    raw = url.strip()
+    if not raw.startswith(('http://', 'https://')):
+        return False
+
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+
+    host = (parsed.hostname or '').lower()
+    if not host or host in BLOCKED_HOSTS:
+        return False
+
+    path = (parsed.path or '').lower()
+    if path.endswith(BLOCKED_EXTS):
+        return False
+
+    if path.endswith(MEDIA_EXTS):
+        return True
+
+    lower = raw.lower()
+    if any(token in lower for token in ('.m3u8', 'playlist.m3u8', 'master.m3u8', '/hls/')):
+        return True
+
+    return False
+
+
+def filter_playable_urls(playable):
+    if not isinstance(playable, list):
+        return []
+
+    filtered = []
+    seen = set()
+    for entry in playable:
+        if isinstance(entry, str):
+            url = entry.strip()
+            item = {'url': url}
+        elif isinstance(entry, dict):
+            url = (entry.get('url') or '').strip()
+            item = entry
+        else:
+            continue
+
+        if not url or url in seen:
+            continue
+        if not is_direct_media_url(url):
+            continue
+
+        seen.add(url)
+        filtered.append(item)
+
+    return filtered
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -85,9 +148,15 @@ def main():
             result_json = resolver.resolve(**resolve_kwargs)
             result = json.loads(result_json)
 
+            raw_playable = result.get('playable_urls', [])
+            playable = filter_playable_urls(raw_playable)
+            result['playable_urls'] = playable
+            if raw_playable and not playable:
+                result['status'] = 'empty'
+                result['message'] = 'Filtered out non-media/webpage URLs'
+
             aggregated['resolvers'][resolver_key] = result
 
-            playable = result.get('playable_urls', [])
             if result.get('status') == 'success' and playable:
                 aggregated['total_playable_urls'] += len(playable)
                 sys.stderr.write(
